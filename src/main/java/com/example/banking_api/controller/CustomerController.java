@@ -59,7 +59,7 @@ public class CustomerController {
         customerRepository.deleteById(id);
     }
 
-    // thống kê số khách theo city (bonus)
+    // thống kê số khách theo city
     @GetMapping("/stats/by-city")
     public Map<String, Long> countByCity() {
         return customerRepository.findAll().stream()

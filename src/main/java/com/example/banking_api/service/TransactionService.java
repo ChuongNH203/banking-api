@@ -3,6 +3,12 @@ package com.example.banking_api.service;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,17 +26,58 @@ public class TransactionService {
     private final TransactionRepository transactionRepository;
     private final AccountRepository accountRepository;
 
-    // ví dụ: phí = 1% số tiền
+    // phí = 1%
     private BigDecimal calculateFee(BigDecimal amount) {
         return amount.multiply(new BigDecimal("0.01"));
     }
 
+    // ================= CACHE SEARCH =================
+    @Cacheable(
+        value = "transactions",
+        key = "#type + '-' + #minAmount + '-' + #maxAmount + '-' + "
+             + "#fromDate + '-' + #toDate + '-' + #page + '-' + #size + '-' + "
+             + "#sortBy + '-' + #direction"
+    )
+    public Page<Transaction> search(
+            String type,
+            BigDecimal minAmount,
+            BigDecimal maxAmount,
+            LocalDateTime fromDate,
+            LocalDateTime toDate,
+            int page,
+            int size,
+            String sortBy,
+            String direction
+    ) {
+
+        Sort sort = direction.equalsIgnoreCase("desc")
+                ? Sort.by(sortBy).descending()
+                : Sort.by(sortBy).ascending();
+
+        Pageable pageable = PageRequest.of(page, size, sort);
+
+        System.out.println(">>> FETCHING TRANSACTIONS FROM DATABASE (NOT CACHE)");
+
+        return transactionRepository.searchTransactions(
+                type,
+                minAmount,
+                maxAmount,
+                fromDate,
+                toDate,
+                pageable
+        );
+    }
+
+
+    // ================= GIAO DỊCH — XÓA CACHE =================
+
     @Transactional
+    @CacheEvict(value = "transactions", allEntries = true)
     public Transaction withdraw(Long accountId, BigDecimal amount, String location) {
+
         Account acc = accountRepository.findById(accountId)
                 .orElseThrow(() -> new RuntimeException("Account not found"));
 
-        // kiểm tra hạn mức
         if (acc.getTransactionLimit() != null &&
                 amount.compareTo(acc.getTransactionLimit()) > 0) {
             throw new RuntimeException("Vượt hạn mức giao dịch");
@@ -59,7 +106,9 @@ public class TransactionService {
     }
 
     @Transactional
+    @CacheEvict(value = "transactions", allEntries = true)
     public Transaction transfer(Long fromId, Long toId, BigDecimal amount, String location) {
+
         Account from = accountRepository.findById(fromId)
                 .orElseThrow(() -> new RuntimeException("Source account not found"));
         Account to = accountRepository.findById(toId)
